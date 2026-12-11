@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { formatRelative } from "../src/relativeTime";
+import { formatRelative, formatRelativeLong } from "../src/relativeTime";
 
 const now = 1_000_000_000_000;
 const ago = (ms: number) => now - ms;
@@ -23,5 +23,19 @@ describe("formatRelative", () => {
   });
   it("shows months beyond ~4 weeks", () => {
     expect(formatRelative(ago(60 * DAY), now)).toBe("2mo");
+  });
+});
+
+describe("formatRelativeLong", () => {
+  it("spells out the same value as formatRelative, singular and plural", () => {
+    expect(formatRelativeLong(ago(30 * SEC), now)).toBe("Just now");
+    expect(formatRelativeLong(ago(1 * MIN), now)).toBe("1 minute");
+    expect(formatRelativeLong(ago(5 * MIN), now)).toBe("5 minutes");
+    expect(formatRelativeLong(ago(1 * HOUR), now)).toBe("1 hour");
+    expect(formatRelativeLong(ago(1 * DAY), now)).toBe("1 day");
+    expect(formatRelativeLong(ago(2 * DAY), now)).toBe("2 days");
+    expect(formatRelativeLong(ago(1 * WEEK), now)).toBe("1 week");
+    expect(formatRelativeLong(ago(60 * DAY), now)).toBe("2 months");
+    expect(formatRelativeLong(ago(400 * DAY), now)).toBe("1 year");
   });
 });

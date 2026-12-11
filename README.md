@@ -16,7 +16,8 @@ Quality-of-life enhancements for the official [Claude Code](https://marketplace.
 
 - 📌 **Pin** important sessions to a top group so they never get buried by newer ones.
 - 🗂️ **Date grouping** — Today / Yesterday / Previous 7 Days / Previous 30 Days / Older.
-- 📁 **Custom groups** — organize sessions into your own groups; once you use them, the list groups by them (Pinned → your groups → Ungrouped) instead of by date.
+- 🕒 **Split by age** — a title-bar toggle that adds a level inside every group (and custom group) with one node per age ("2 hours", "1 day", "3 weeks", …); rows then drop their age label.
+- 📁 **Custom groups** — organize sessions into your own groups; once you use them, the list groups by them (Pinned → your groups → Ungrouped) instead of by date. Create an empty group with the **New Group** button in the view title, and delete one from its row (its sessions move to Ungrouped).
 - 🎨 **Color dots** and 😀 **emoji** per session, shown at the start of the label.
 - 🔍 **Search** sessions by name (search icon, or "Search Sessions" in the command palette).
 - ✏️ **Rename** sessions, 🗑️ **delete** them (to the trash), and 📋 **copy** their ID / transcript path.
@@ -39,7 +40,7 @@ Then click the **pushpin icon** in the activity bar, open a workspace where you'
 
 ## How it works
 
-It reads Claude Code's local session transcripts from `~/.claude/projects/<encoded-workspace>/*.jsonl` (read-only) to build the list, and derives each session's title from its first prompt. Your pins, names, colors, emojis, and groups are stored in this extension's own VS Code storage.
+It reads Claude Code's local session transcripts from `~/.claude/projects/<encoded-workspace>/*.jsonl` (read-only) to build the list, and shows each session under the same title as the Claude Code tab: the title you set there, else Claude's auto-generated title, else the first prompt. A name set in this extension overrides it. Your pins, names, colors, emojis, and groups are stored in this extension's own VS Code storage.
 
 ## Privacy
 

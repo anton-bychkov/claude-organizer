@@ -1,6 +1,6 @@
 import * as vscode from "vscode";
 import type { SessionMeta } from "./types";
-import { buildGroups } from "./sessionsModel";
+import { buildGroups, splitByAge } from "./sessionsModel";
 import { formatRelative } from "./relativeTime";
 import { sessionLabel } from "./display";
 import type { SessionStores } from "./sessionStores";
@@ -10,6 +10,7 @@ const DND_MIME = "application/vnd.code.tree.claudeSessionOrganizer";
 
 type Node =
   | { kind: "group"; key: string; label: string; children: SessionMeta[] }
+  | { kind: "age"; key: string; groupKey: string; label: string; children: SessionMeta[] }
   | { kind: "session"; meta: SessionMeta; pinned: boolean; archived: boolean }
   | { kind: "empty"; label: string };
 
@@ -25,6 +26,9 @@ export class SessionsTreeProvider
   /** Remembered per-group expand/collapse state (by group key). */
   private readonly expansion = new Map<string, boolean>();
 
+  /** When on, every group gets a nested level per session age ("1 day", "1 week", ...). */
+  private splitAge = false;
+
   constructor(
     private readonly load: () => Promise<SessionMeta[]>,
     private readonly stores: SessionStores,
@@ -32,6 +36,13 @@ export class SessionsTreeProvider
   ) {}
 
   refresh(): void { this._onDidChange.fire(); }
+
+  get splitByAge(): boolean { return this.splitAge; }
+  setSplitByAge(on: boolean): void {
+    if (this.splitAge === on) return;
+    this.splitAge = on;
+    this.refresh();
+  }
 
   /** Record a group's expand/collapse so a refresh keeps it, instead of resetting to the default. */
   setGroupExpanded(key: string, expanded: boolean): void {
@@ -54,6 +65,7 @@ export class SessionsTreeProvider
     const dropTarget: DropTarget =
       !target ? undefined
         : target.kind === "group" ? { kind: "group", key: target.key }
+          : target.kind === "age" ? { kind: "group", key: target.groupKey }
           : target.kind === "session" ? { kind: "session", group: this.stores.groups.get(target.meta.sessionId) }
             : undefined;
     const action = resolveDropAction(dropTarget);
@@ -76,12 +88,20 @@ export class SessionsTreeProvider
       const state = expanded ? vscode.TreeItemCollapsibleState.Expanded : vscode.TreeItemCollapsibleState.Collapsed;
       const item = new vscode.TreeItem(`${node.label} (${node.children.length})`, state);
       item.id = node.key;
-      item.contextValue = "group";
+      item.contextValue = node.key.startsWith("group:") ? "customGroup" : "group";
+      return item;
+    }
+    if (node.kind === "age") {
+      const expanded = this.expansion.get(node.key) ?? true;
+      const state = expanded ? vscode.TreeItemCollapsibleState.Expanded : vscode.TreeItemCollapsibleState.Collapsed;
+      const item = new vscode.TreeItem(`${node.label} (${node.children.length})`, state);
+      item.id = node.key;
+      item.contextValue = "ageBucket";
       return item;
     }
     const item = new vscode.TreeItem(sessionLabel(node.meta, this.stores), vscode.TreeItemCollapsibleState.None);
     item.id = node.meta.sessionId;
-    item.description = formatRelative(node.meta.mtimeMs, this.now());
+    if (!this.splitAge) item.description = formatRelative(node.meta.mtimeMs, this.now());
     item.tooltip = `${node.meta.title}\n${node.meta.sessionId}`;
     item.contextValue = node.archived ? "archivedSession" : node.pinned ? "pinnedSession" : "unpinnedSession";
     item.iconPath = new vscode.ThemeIcon(node.archived ? "archive" : node.pinned ? "pinned" : "comment-discussion");
@@ -91,7 +111,16 @@ export class SessionsTreeProvider
 
   async getChildren(node?: Node): Promise<Node[]> {
     if (node) {
-      if (node.kind === "group") {
+      if (node.kind === "group" && this.splitAge) {
+        return splitByAge(node.children, this.now()).map((b) => ({
+          kind: "age",
+          key: `${node.key}/age:${b.key}`,
+          groupKey: node.key,
+          label: b.label,
+          children: b.items,
+        }));
+      }
+      if (node.kind === "group" || node.kind === "age") {
         const pinnedSet = new Set(this.stores.pins.list());
         const archivedSet = new Set(this.stores.archive.list());
         return node.children.map((meta) => ({
@@ -111,6 +140,7 @@ export class SessionsTreeProvider
       this.now(),
       (id) => this.stores.groups.get(id),
       new Set(this.stores.archive.list()),
+      this.stores.groupList.list(),
     );
     return groups.map((g) => ({ kind: "group", key: g.key, label: g.label, children: g.items }));
   }

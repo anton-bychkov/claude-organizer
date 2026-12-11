@@ -1,14 +1,15 @@
 import * as fs from "node:fs/promises";
-import { createReadStream } from "node:fs";
-import * as readline from "node:readline";
 import * as path from "node:path";
 import type { SessionMeta } from "./types";
 
-/** Never read more than this from the head of a transcript when looking for its title. */
-const MAX_HEAD_BYTES = 8 * 1024 * 1024;
-
 const SYSTEM_PREFIXES = ["<ide_opened_file>", "<ide_selection>", "<system-reminder>", "<command-name>", "<command-message>", "<local-command-stdout>"];
 const MAX_TITLE = 60;
+const READ_CHUNK = 1024 * 1024;
+
+// Byte markers used to skip JSON.parse for the vast majority of transcript lines.
+const CUSTOM_TITLE_MARK = Buffer.from('"custom-title"');
+const AI_TITLE_MARK = Buffer.from('"ai-title"');
+const USER_MARK = Buffer.from('"user"');
 
 function extractText(content: unknown): string {
   if (typeof content === "string") return content;
@@ -25,6 +26,14 @@ function isSystemInjected(text: string): boolean {
   return SYSTEM_PREFIXES.some((p) => text.startsWith(p));
 }
 
+/** Title from a parsed transcript record if it is a human-typed prompt, else "". */
+function promptTitle(obj: any): string {
+  if (obj?.type !== "user" || obj?.message?.role !== "user") return "";
+  const text = extractText(obj.message.content).replace(/\s+/g, " ").trim();
+  if (!text || isSystemInjected(text)) return "";
+  return text.length > MAX_TITLE ? text.slice(0, MAX_TITLE - 1) + "…" : text;
+}
+
 /** First human-typed prompt in a session transcript, or "" if none. */
 export function titleOf(jsonlText: string): string {
   for (const line of jsonlText.split("\n")) {
@@ -32,10 +41,8 @@ export function titleOf(jsonlText: string): string {
     if (!trimmed) continue;
     let obj: any;
     try { obj = JSON.parse(trimmed); } catch { continue; }
-    if (obj?.type !== "user" || obj?.message?.role !== "user") continue;
-    const text = extractText(obj.message.content).replace(/\s+/g, " ").trim();
-    if (!text || isSystemInjected(text)) continue;
-    return text.length > MAX_TITLE ? text.slice(0, MAX_TITLE - 1) + "…" : text;
+    const title = promptTitle(obj);
+    if (title) return title;
   }
   return "";
 }
@@ -45,33 +52,76 @@ function fallbackTitle(sessionId: string): string {
 }
 
 /**
- * Title of a transcript file, reading it line by line and stopping at the first
- * human prompt. Transcripts can be tens of MB, so never load the whole file.
+ * What is known about a transcript after reading it up to `offset` bytes.
+ * Claude Code appends title records anywhere in the file:
+ *   {"type":"custom-title","customTitle":"..."}  - title edited by the user
+ *   {"type":"ai-title","aiTitle":"..."}          - auto-generated title
+ * The latest record of each kind wins.
  */
-async function titleFromFile(filePath: string): Promise<string> {
-  const stream = createReadStream(filePath, { encoding: "utf8", end: MAX_HEAD_BYTES - 1 });
-  const rl = readline.createInterface({ input: stream, crlfDelay: Infinity });
-  try {
-    for await (const line of rl) {
-      const title = titleOf(line);
-      if (title) return title;
-    }
-    return "";
-  } finally {
-    rl.close();
-    stream.destroy();
+interface TranscriptState {
+  offset: number;      // bytes consumed, always at a line boundary
+  customTitle: string;
+  aiTitle: string;
+  firstPrompt: string;
+}
+/** filePath -> transcript state; reused across scans so only appended bytes are read. */
+export type TitleCache = Map<string, TranscriptState>;
+
+function emptyState(): TranscriptState {
+  return { offset: 0, customTitle: "", aiTitle: "", firstPrompt: "" };
+}
+
+function applyLine(state: TranscriptState, line: Buffer): void {
+  const maybeTitle = line.includes(CUSTOM_TITLE_MARK) || line.includes(AI_TITLE_MARK);
+  const maybePrompt = !state.firstPrompt && line.includes(USER_MARK);
+  if (!maybeTitle && !maybePrompt) return;
+  let obj: any;
+  try { obj = JSON.parse(line.toString("utf8")); } catch { return; }
+  if (obj?.type === "custom-title" && typeof obj.customTitle === "string") {
+    state.customTitle = obj.customTitle.trim();
+  } else if (obj?.type === "ai-title" && typeof obj.aiTitle === "string") {
+    state.aiTitle = obj.aiTitle.trim();
+  } else if (maybePrompt) {
+    state.firstPrompt = promptTitle(obj);
   }
 }
 
-interface TitleCacheEntry { size: number; title: string }
-/** filePath -> title found in it; reuse across scans so unchanged files are not re-read. */
-export type TitleCache = Map<string, TitleCacheEntry>;
+/**
+ * Read `filePath` from `state.offset` to `end`, applying each line to `state`.
+ * Only complete lines advance the offset; a trailing partial line is still
+ * applied (applying a line twice is harmless) and re-read next time.
+ */
+async function readAppended(filePath: string, state: TranscriptState, end: number): Promise<void> {
+  const fh = await fs.open(filePath, "r");
+  try {
+    const buf = Buffer.alloc(READ_CHUNK);
+    let pos = state.offset;
+    let lineStart = state.offset;
+    let pending: Buffer[] = [];
+    while (pos < end) {
+      const { bytesRead } = await fh.read(buf, 0, Math.min(READ_CHUNK, end - pos), pos);
+      if (bytesRead === 0) break;
+      const chunk = buf.subarray(0, bytesRead);
+      let from = 0;
+      for (let nl = chunk.indexOf(10, from); nl !== -1; nl = chunk.indexOf(10, from)) {
+        pending.push(chunk.subarray(from, nl));
+        applyLine(state, pending.length === 1 ? pending[0] : Buffer.concat(pending));
+        pending = [];
+        from = nl + 1;
+        lineStart = pos + from;
+      }
+      if (from < bytesRead) pending.push(Buffer.from(chunk.subarray(from))); // copy: buf is reused
+      pos += bytesRead;
+    }
+    if (pending.length) applyLine(state, Buffer.concat(pending));
+    state.offset = lineStart;
+  } finally {
+    await fh.close();
+  }
+}
 
-function needsTitleRead(entry: TitleCacheEntry | undefined, size: number): boolean {
-  if (!entry) return true;
-  if (entry.title) return false;               // the first prompt never changes
-  if (entry.size >= MAX_HEAD_BYTES) return false; // head already fully searched
-  return entry.size !== size;                  // grew: a prompt may have appeared
+function titleFromState(state: TranscriptState): string {
+  return state.customTitle || state.aiTitle || state.firstPrompt;
 }
 
 /** Scan a ~/.claude/projects/<encoded> directory into session metadata, mtime desc. */
@@ -88,13 +138,16 @@ export async function scanSessions(projectsDir: string, cache: TitleCache = new 
     const full = path.join(projectsDir, name);
     try {
       const stat = await fs.stat(full);
-      let entry = cache.get(full);
-      if (needsTitleRead(entry, stat.size)) {
-        entry = { size: stat.size, title: await titleFromFile(full) };
-        cache.set(full, entry);
+      let state = cache.get(full);
+      if (!state || stat.size < state.offset) state = emptyState(); // new, or rewritten/truncated
+      if (stat.size > state.offset) {
+        const next = { ...state };
+        await readAppended(full, next, stat.size);
+        state = next;
       }
+      cache.set(full, state);
       seen.add(full);
-      const title = entry!.title || fallbackTitle(sessionId);
+      const title = titleFromState(state) || fallbackTitle(sessionId);
       out.push({ sessionId, mtimeMs: stat.mtimeMs, title, filePath: full });
     } catch { /* skip unreadable file */ }
   }

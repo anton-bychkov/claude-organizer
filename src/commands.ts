@@ -133,7 +133,7 @@ export function registerCommands(
     vscode.commands.registerCommand("claudeSessionOrganizer.sessions.setGroup", async (node: { meta?: { sessionId: string } }) => {
       if (!node?.meta) return;
       const id = node.meta.sessionId;
-      const existing = [...new Set(Object.values(stores.groups.all()))].sort();
+      const existing = [...new Set([...Object.values(stores.groups.all()), ...stores.groupList.list()])].sort();
       const CREATE = "$(add) Create new group…";
       const REMOVE = "$(close) Remove from group";
       const picks = [...existing, CREATE, ...(stores.groups.get(id) ? [REMOVE] : [])];
@@ -148,6 +148,37 @@ export function registerCommands(
       } else {
         await stores.groups.set(id, choice);
       }
+      refresh();
+    }),
+    vscode.commands.registerCommand("claudeSessionOrganizer.sessions.newGroup", async () => {
+      const taken = new Set([...Object.values(stores.groups.all()), ...stores.groupList.list()]);
+      const input = await vscode.window.showInputBox({
+        prompt: "New group name",
+        validateInput: (v) => (taken.has(v.trim()) ? "A group with this name already exists" : undefined),
+      });
+      const name = input?.trim();
+      if (!name || taken.has(name)) return;
+      await stores.groupList.add(name);
+      refresh();
+    }),
+    vscode.commands.registerCommand("claudeSessionOrganizer.sessions.deleteGroup", async (node: { kind?: string; key?: string; children?: unknown[] }) => {
+      if (node?.kind !== "group" || !node.key?.startsWith("group:")) return;
+      const name = node.key.slice("group:".length);
+      const count = node.children?.length ?? 0;
+      if (count > 0) {
+        const ok = await vscode.window.showWarningMessage(
+          `Delete group "${name}"? Its ${count} session(s) will move to Ungrouped; the sessions themselves are kept.`,
+          { modal: true },
+          "Delete Group",
+        );
+        if (ok !== "Delete Group") return;
+      }
+      // Group names are shared across workspaces; only ungroup this workspace's sessions.
+      const here = new Set((await load()).map((s) => s.sessionId));
+      for (const [id, group] of Object.entries(stores.groups.all())) {
+        if (group === name && here.has(id)) await stores.groups.clear(id);
+      }
+      await stores.groupList.remove(name);
       refresh();
     }),
     vscode.commands.registerCommand("claudeSessionOrganizer.sessions.archive", async (node: { meta?: { sessionId: string } }) => {

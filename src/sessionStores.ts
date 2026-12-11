@@ -16,6 +16,10 @@ export class GroupStore extends KeyedStore {
 export class ArchiveStore extends SetStore {
   constructor(memento: MementoLike) { super(memento, "archivedSessions"); }
 }
+/** Group names created explicitly (New Group), so they show even while empty. */
+export class GroupListStore extends SetStore {
+  constructor(memento: MementoLike) { super(memento, "customGroups"); }
+}
 
 /** All per-session stores, passed together to the tree and commands. */
 export interface SessionStores {
@@ -24,5 +28,6 @@ export interface SessionStores {
   emojis: EmojiStore;
   colors: ColorStore;
   groups: GroupStore;
+  groupList: GroupListStore;
   archive: ArchiveStore;
 }

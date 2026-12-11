@@ -2,7 +2,7 @@
   "name": "claude-session-organizer",
   "displayName": "Claude Session Organizer",
   "description": "Organize your Claude Code sessions: pin, group, color, rename, and search them from a sidebar.",
-  "version": "0.7.7",
+  "version": "0.8.0",
   "publisher": "sssooonnnggg",
   "license": "MIT",
   "icon": "media/icon.png",
@@ -31,6 +31,10 @@
     },
     "commands": [
       { "command": "claudeSessionOrganizer.sessions.new", "title": "New Session", "category": "Claude Session Organizer", "icon": "$(add)" },
+      { "command": "claudeSessionOrganizer.sessions.newGroup", "title": "New Group", "category": "Claude Session Organizer", "icon": "$(new-folder)" },
+      { "command": "claudeSessionOrganizer.sessions.deleteGroup", "title": "Delete Group", "category": "Claude Session Organizer", "icon": "$(trash)" },
+      { "command": "claudeSessionOrganizer.sessions.splitByAge", "title": "Split by Age", "category": "Claude Session Organizer", "icon": "$(history)" },
+      { "command": "claudeSessionOrganizer.sessions.unsplitByAge", "title": "Stop Splitting by Age", "category": "Claude Session Organizer", "icon": "$(list-flat)" },
       { "command": "claudeSessionOrganizer.sessions.refresh", "title": "Refresh Sessions", "category": "Claude Session Organizer", "icon": "$(refresh)" },
       { "command": "claudeSessionOrganizer.sessions.open", "title": "Open Session", "category": "Claude Session Organizer" },
       { "command": "claudeSessionOrganizer.sessions.pin", "title": "Pin Session", "category": "Claude Session Organizer", "icon": "$(pin)" },
@@ -59,14 +63,22 @@
         { "command": "claudeSessionOrganizer.sessions.setEmoji", "when": "false" },
         { "command": "claudeSessionOrganizer.sessions.setGroup", "when": "false" },
         { "command": "claudeSessionOrganizer.sessions.archive", "when": "false" },
-        { "command": "claudeSessionOrganizer.sessions.unarchive", "when": "false" }
+        { "command": "claudeSessionOrganizer.sessions.unarchive", "when": "false" },
+        { "command": "claudeSessionOrganizer.sessions.deleteGroup", "when": "false" },
+        { "command": "claudeSessionOrganizer.sessions.splitByAge", "when": "!claudeSessionOrganizer.splitByAge" },
+        { "command": "claudeSessionOrganizer.sessions.unsplitByAge", "when": "claudeSessionOrganizer.splitByAge" }
       ],
       "view/title": [
         { "command": "claudeSessionOrganizer.sessions.new", "when": "view == claudeSessionOrganizer.sessions", "group": "navigation@0" },
-        { "command": "claudeSessionOrganizer.sessions.search", "when": "view == claudeSessionOrganizer.sessions", "group": "navigation@1" },
-        { "command": "claudeSessionOrganizer.sessions.refresh", "when": "view == claudeSessionOrganizer.sessions", "group": "navigation@2" }
+        { "command": "claudeSessionOrganizer.sessions.newGroup", "when": "view == claudeSessionOrganizer.sessions", "group": "navigation@1" },
+        { "command": "claudeSessionOrganizer.sessions.search", "when": "view == claudeSessionOrganizer.sessions", "group": "navigation@2" },
+        { "command": "claudeSessionOrganizer.sessions.splitByAge", "when": "view == claudeSessionOrganizer.sessions && !claudeSessionOrganizer.splitByAge", "group": "navigation@3" },
+        { "command": "claudeSessionOrganizer.sessions.unsplitByAge", "when": "view == claudeSessionOrganizer.sessions && claudeSessionOrganizer.splitByAge", "group": "navigation@3" },
+        { "command": "claudeSessionOrganizer.sessions.refresh", "when": "view == claudeSessionOrganizer.sessions", "group": "navigation@4" }
       ],
       "view/item/context": [
+        { "command": "claudeSessionOrganizer.sessions.deleteGroup", "when": "view == claudeSessionOrganizer.sessions && viewItem == customGroup", "group": "inline@1" },
+        { "command": "claudeSessionOrganizer.sessions.deleteGroup", "when": "view == claudeSessionOrganizer.sessions && viewItem == customGroup", "group": "9_delete" },
         { "command": "claudeSessionOrganizer.sessions.rename", "when": "view == claudeSessionOrganizer.sessions && viewItem =~ /Session$/", "group": "inline@1" },
         { "command": "claudeSessionOrganizer.sessions.pin", "when": "view == claudeSessionOrganizer.sessions && viewItem == unpinnedSession", "group": "inline@2" },
         { "command": "claudeSessionOrganizer.sessions.unpin", "when": "view == claudeSessionOrganizer.sessions && viewItem == pinnedSession", "group": "inline@2" },

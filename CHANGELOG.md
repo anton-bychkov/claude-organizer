@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.0
+
+- Sessions now show the same title as their Claude Code tab: the title you edited there, else Claude's auto-generated title, else the first prompt (a name set in this extension still wins). Transcripts are read incrementally, so only newly appended bytes are scanned after the first pass.
+- **New Group** button in the view title creates an empty group (kept per workspace); custom groups get a delete action that moves their sessions to Ungrouped.
+- **Split by Age** toggle in the view title adds a level inside every group with one node per age ("2 hours", "1 day", "3 weeks", ...); rows then drop their age label.
+- Dev: disable js-debug's Network view for this workspace; it intermittently crashed the Extension Development Host on F5.
+
 ## 0.7.7
 
 - Fix: VS Code crashed (extension host out of memory) when opening a workspace with many large Claude transcripts. Session titles are now read only from the head of each transcript and cached across scans, scans never overlap, and file-change refreshes are throttled to once a second.

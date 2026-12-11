@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildGroups, bucketOf } from "../src/sessionsModel";
+import { buildGroups, bucketOf, splitByAge } from "../src/sessionsModel";
 import type { SessionMeta } from "../src/types";
 
 const now = new Date(2026, 5, 16, 15, 0, 0).getTime();
@@ -94,6 +94,33 @@ describe("buildGroups custom groups", () => {
     const sessions = [s("a", startOfToday + 5)];
     const g = buildGroups(sessions, new Set<string>(), now, groupOf({}));
     expect(g[0].key).toBe("today");
+  });
+
+  it("shows declared groups even when empty, merged alphabetically with used ones", () => {
+    const sessions = [s("a", startOfToday + 2), s("b", startOfToday + 1)];
+    const g = buildGroups(sessions, new Set<string>(), now, groupOf({ a: "Work" }), new Set<string>(), ["Zeta", "Admin", "Work"]);
+    expect(g.map((x) => x.key)).toEqual(["group:Admin", "group:Work", "group:Zeta", "ungrouped"]);
+    expect(g[0].items).toEqual([]);
+    expect(g[1].items.map((i) => i.sessionId)).toEqual(["a"]);
+  });
+
+  it("a declared group alone switches to group mode", () => {
+    const g = buildGroups([s("a", startOfToday + 1)], new Set<string>(), now, groupOf({}), new Set<string>(), ["New"]);
+    expect(g.map((x) => x.key)).toEqual(["group:New", "ungrouped"]);
+  });
+});
+
+describe("splitByAge", () => {
+  it("one bucket per distinct age, newest first, items mtime desc", () => {
+    const items = [s("old", now - 9 * DAY), s("d1a", now - DAY - 5), s("d1b", now - DAY - 1), s("d2", now - 2 * DAY)];
+    const b = splitByAge(items, now);
+    expect(b.map((x) => x.label)).toEqual(["1 day", "2 days", "1 week"]);
+    expect(b.map((x) => x.key)).toEqual(["1d", "2d", "1w"]);
+    expect(b[0].items.map((i) => i.sessionId)).toEqual(["d1b", "d1a"]);
+  });
+
+  it("returns no buckets for an empty group", () => {
+    expect(splitByAge([], now)).toEqual([]);
   });
 });
 

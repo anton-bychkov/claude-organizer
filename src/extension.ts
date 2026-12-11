@@ -7,7 +7,7 @@ import type { TitleCache } from "./sessionScanner";
 import type { SessionMeta } from "./types";
 import { PinStore } from "./pinStore";
 import { NameStore } from "./nameStore";
-import { EmojiStore, ColorStore, GroupStore, ArchiveStore } from "./sessionStores";
+import { EmojiStore, ColorStore, GroupStore, GroupListStore, ArchiveStore } from "./sessionStores";
 import type { SessionStores } from "./sessionStores";
 import { SessionsTreeProvider } from "./treeProvider";
 import { registerCommands } from "./commands";
@@ -27,6 +27,7 @@ export function activate(context: vscode.ExtensionContext): void {
     emojis: new EmojiStore(context.globalState),
     colors: new ColorStore(context.globalState),
     groups: new GroupStore(context.globalState),
+    groupList: new GroupListStore(context.workspaceState), // empty groups belong to this workspace's list
     archive: new ArchiveStore(context.globalState),
   };
   // Reuse titles between scans and never run two scans at once: busy projects
@@ -45,9 +46,25 @@ export function activate(context: vscode.ExtensionContext): void {
     dragAndDropController: provider,
     canSelectMany: true,
   });
-  treeView.onDidExpandElement((e) => { if (e.element.kind === "group") provider.setGroupExpanded(e.element.key, true); });
-  treeView.onDidCollapseElement((e) => { if (e.element.kind === "group") provider.setGroupExpanded(e.element.key, false); });
+  treeView.onDidExpandElement((e) => { if (e.element.kind === "group" || e.element.kind === "age") provider.setGroupExpanded(e.element.key, true); });
+  treeView.onDidCollapseElement((e) => { if (e.element.kind === "group" || e.element.kind === "age") provider.setGroupExpanded(e.element.key, false); });
   context.subscriptions.push(treeView);
+
+  // "Split by age" toggle: persisted, and mirrored into a context key that picks the title-bar icon.
+  const SPLIT_KEY = "splitByAge";
+  const applySplitByAge = (on: boolean) => {
+    provider.setSplitByAge(on);
+    void vscode.commands.executeCommand("setContext", "claudeSessionOrganizer.splitByAge", on);
+  };
+  applySplitByAge(context.globalState.get<boolean>(SPLIT_KEY, false));
+  const setSplitByAge = async (on: boolean) => {
+    await context.globalState.update(SPLIT_KEY, on);
+    applySplitByAge(on);
+  };
+  context.subscriptions.push(
+    vscode.commands.registerCommand("claudeSessionOrganizer.sessions.splitByAge", () => setSplitByAge(true)),
+    vscode.commands.registerCommand("claudeSessionOrganizer.sessions.unsplitByAge", () => setSplitByAge(false)),
+  );
 
   const tabSync = registerTabSync(context, stores.pins, provider);
   registerCommands(context, stores, provider, load, tabSync.track);

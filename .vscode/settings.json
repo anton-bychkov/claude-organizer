@@ -1,0 +1,6 @@
+{
+  // js-debug's Network view instruments HTTP in the debugged Extension Development
+  // Host; with Node's inspector it intermittently aborts the extension host (exit 134)
+  // right after F5. Run Without Debugging (Ctrl+F5) is unaffected.
+  "debug.javascript.enableNetworkView": false
+}

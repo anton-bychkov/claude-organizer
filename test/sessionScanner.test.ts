@@ -13,6 +13,12 @@ function userImage(): string {
 function assistant(text: string): string {
   return JSON.stringify({ type: "assistant", message: { role: "assistant", content: [{ type: "text", text }] } });
 }
+function aiTitle(text: string): string {
+  return JSON.stringify({ type: "ai-title", aiTitle: text, sessionId: "x" });
+}
+function customTitle(text: string): string {
+  return JSON.stringify({ type: "custom-title", customTitle: text, sessionId: "x" });
+}
 
 describe("titleOf", () => {
   it("returns the first human text prompt", () => {
@@ -82,17 +88,38 @@ describe("scanSessions", () => {
     expect(out[0].title).toBe("Big session");
   });
 
-  it("reuses cached titles and re-checks untitled files only when they grow", async () => {
+  it("prefers the latest custom title, then the latest AI title, then the first prompt", async () => {
+    const file = path.join(dir, "55555555-5555-5555-5555-555555555555.jsonl");
+    fs.writeFileSync(file, [userText("First prompt"), assistant("ok"), ""].join("\n"));
+    expect((await scanSessions(dir))[0].title).toBe("First prompt");
+
+    fs.appendFileSync(file, [aiTitle("Auto 1"), aiTitle("Auto 2"), ""].join("\n"));
+    expect((await scanSessions(dir))[0].title).toBe("Auto 2");
+
+    fs.appendFileSync(file, [customTitle("Mine 1"), aiTitle("Auto 3"), customTitle("Mine 2"), ""].join("\n"));
+    expect((await scanSessions(dir))[0].title).toBe("Mine 2");
+  });
+
+  it("ignores title markers that only appear inside prompt text", async () => {
+    const file = path.join(dir, "66666666-6666-6666-6666-666666666666.jsonl");
+    fs.writeFileSync(file, userText('what is "custom-title"?') + "\n");
+    expect((await scanSessions(dir))[0].title).toBe('what is "custom-title"?');
+  });
+
+  it("reads only appended bytes and starts over when a file is rewritten or removed", async () => {
     const file = path.join(dir, "44444444-4444-4444-4444-444444444444.jsonl");
     const cache = new Map();
-    fs.writeFileSync(file, userImage());
+    fs.writeFileSync(file, userImage() + "\n");
     expect((await scanSessions(dir, cache))[0].title).toContain("44444444");
+    const offset = cache.get(file)!.offset;
+    expect(offset).toBe(fs.statSync(file).size);
 
-    fs.appendFileSync(file, "\n" + userText("Prompt arrived later"));
-    expect((await scanSessions(dir, cache))[0].title).toBe("Prompt arrived later");
+    fs.appendFileSync(file, userText("Prompt arrived later") + "\n" + customTitle("Renamed"));
+    expect((await scanSessions(dir, cache))[0].title).toBe("Renamed"); // partial last line still counts
+    expect(cache.get(file)!.offset).toBeGreaterThan(offset);
 
-    fs.writeFileSync(file, userText("Rewritten"));
-    expect((await scanSessions(dir, cache))[0].title).toBe("Prompt arrived later");
+    fs.writeFileSync(file, userText("Rewritten") + "\n");
+    expect((await scanSessions(dir, cache))[0].title).toBe("Rewritten");
 
     fs.rmSync(file);
     await scanSessions(dir, cache);
