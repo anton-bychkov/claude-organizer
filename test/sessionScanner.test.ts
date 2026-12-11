@@ -73,4 +73,29 @@ describe("scanSessions", () => {
     expect(out[1].filePath).toBe(older);
     expect(out[0].filePath).toBe(newer);
   });
+
+  it("finds the title without needing the rest of a large file", async () => {
+    const file = path.join(dir, "33333333-3333-3333-3333-333333333333.jsonl");
+    const filler = assistant("x".repeat(100_000));
+    fs.writeFileSync(file, [userText("Big session"), ...Array(50).fill(filler)].join("\n"));
+    const out = await scanSessions(dir);
+    expect(out[0].title).toBe("Big session");
+  });
+
+  it("reuses cached titles and re-checks untitled files only when they grow", async () => {
+    const file = path.join(dir, "44444444-4444-4444-4444-444444444444.jsonl");
+    const cache = new Map();
+    fs.writeFileSync(file, userImage());
+    expect((await scanSessions(dir, cache))[0].title).toContain("44444444");
+
+    fs.appendFileSync(file, "\n" + userText("Prompt arrived later"));
+    expect((await scanSessions(dir, cache))[0].title).toBe("Prompt arrived later");
+
+    fs.writeFileSync(file, userText("Rewritten"));
+    expect((await scanSessions(dir, cache))[0].title).toBe("Prompt arrived later");
+
+    fs.rmSync(file);
+    await scanSessions(dir, cache);
+    expect(cache.size).toBe(0);
+  });
 });

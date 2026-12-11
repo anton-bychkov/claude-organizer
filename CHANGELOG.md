@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.7
+
+- Fix: VS Code crashed (extension host out of memory) when opening a workspace with many large Claude transcripts. Session titles are now read only from the head of each transcript and cached across scans, scans never overlap, and file-change refreshes are throttled to once a second.
+
 ## 0.7.6
 
 - Remove the list ↔ editor-tab selection sync entirely (it kept fighting with clicking to open). Clicking a session just opens it now; the list selection is left to VS Code's native behavior, so it no longer jumps to a different session.

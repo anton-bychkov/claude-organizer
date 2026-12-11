@@ -3,6 +3,8 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { encodeProjectDir } from "./pathEncoder";
 import { scanSessions } from "./sessionScanner";
+import type { TitleCache } from "./sessionScanner";
+import type { SessionMeta } from "./types";
 import { PinStore } from "./pinStore";
 import { NameStore } from "./nameStore";
 import { EmojiStore, ColorStore, GroupStore, ArchiveStore } from "./sessionStores";
@@ -27,7 +29,15 @@ export function activate(context: vscode.ExtensionContext): void {
     groups: new GroupStore(context.globalState),
     archive: new ArchiveStore(context.globalState),
   };
-  const load = () => (dir ? scanSessions(dir) : Promise.resolve([]));
+  // Reuse titles between scans and never run two scans at once: busy projects
+  // have hundreds of MB of transcripts and refreshes fire on every write.
+  const titleCache: TitleCache = new Map();
+  let inFlight: Promise<SessionMeta[]> | undefined;
+  const load = (): Promise<SessionMeta[]> => {
+    if (!dir) return Promise.resolve([]);
+    if (!inFlight) inFlight = scanSessions(dir, titleCache).finally(() => { inFlight = undefined; });
+    return inFlight;
+  };
   const provider = new SessionsTreeProvider(load, stores);
 
   const treeView = vscode.window.createTreeView("claudeSessionOrganizer.sessions", {
@@ -46,10 +56,16 @@ export function activate(context: vscode.ExtensionContext): void {
     const watcher = vscode.workspace.createFileSystemWatcher(
       new vscode.RelativePattern(dir, "*.jsonl"),
     );
-    watcher.onDidCreate(() => provider.refresh());
-    watcher.onDidChange(() => provider.refresh());
-    watcher.onDidDelete(() => provider.refresh());
-    context.subscriptions.push(watcher);
+    // An active Claude session appends to its transcript constantly; refresh at most once a second.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const scheduleRefresh = () => {
+      if (timer) return;
+      timer = setTimeout(() => { timer = undefined; provider.refresh(); }, 1000);
+    };
+    watcher.onDidCreate(scheduleRefresh);
+    watcher.onDidChange(scheduleRefresh);
+    watcher.onDidDelete(scheduleRefresh);
+    context.subscriptions.push(watcher, { dispose: () => { if (timer) clearTimeout(timer); } });
   }
 }
 
