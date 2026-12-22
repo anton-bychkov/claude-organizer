@@ -14,6 +14,18 @@ type Node =
   | { kind: "session"; meta: SessionMeta; pinned: boolean; archived: boolean }
   | { kind: "empty"; label: string };
 
+/**
+ * Headers need an icon for layout, not just looks: under an icon-less parent VS Code
+ * drops the arrow gutter of leaf rows, which glues their icons to the indent guide.
+ */
+function groupIcon(key: string): vscode.ThemeIcon {
+  if (key.startsWith("group:")) return new vscode.ThemeIcon("folder");
+  if (key === "pinned") return new vscode.ThemeIcon("pinned");
+  if (key === "archived") return new vscode.ThemeIcon("archive");
+  if (key === "ungrouped") return new vscode.ThemeIcon("inbox");
+  return new vscode.ThemeIcon("calendar");
+}
+
 export class SessionsTreeProvider
   implements vscode.TreeDataProvider<Node>, vscode.TreeDragAndDropController<Node>
 {
@@ -89,6 +101,7 @@ export class SessionsTreeProvider
       const item = new vscode.TreeItem(`${node.label} (${node.children.length})`, state);
       item.id = node.key;
       item.contextValue = node.key.startsWith("group:") ? "customGroup" : "group";
+      item.iconPath = groupIcon(node.key);
       return item;
     }
     if (node.kind === "age") {
@@ -97,6 +110,7 @@ export class SessionsTreeProvider
       const item = new vscode.TreeItem(`${node.label} (${node.children.length})`, state);
       item.id = node.key;
       item.contextValue = "ageBucket";
+      item.iconPath = new vscode.ThemeIcon("history");
       return item;
     }
     const item = new vscode.TreeItem(sessionLabel(node.meta, this.stores), vscode.TreeItemCollapsibleState.None);

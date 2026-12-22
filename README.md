@@ -40,7 +40,7 @@ Then click the **pushpin icon** in the activity bar, open a workspace where you'
 
 ## How it works
 
-It reads Claude Code's local session transcripts from `~/.claude/projects/<encoded-workspace>/*.jsonl` (read-only) to build the list, and shows each session under the same title as the Claude Code tab: the title you set there, else Claude's auto-generated title, else the first prompt. A name set in this extension overrides it. Your pins, names, colors, emojis, and groups are stored in this extension's own VS Code storage.
+It reads Claude Code's local session transcripts from `~/.claude/projects/<encoded-workspace>/*.jsonl` (read-only) to build the list, and shows each session under the same title as the Claude Code tab: the title you set there, else Claude's auto-generated title, else the first prompt. A name set in this extension overrides it. The list is cached, so after a restart it shows immediately while a background scan picks up what changed; the refresh button re-reads everything from scratch. Your pins, names, colors, emojis, and groups are stored in this extension's own VS Code storage.
 
 ## Privacy
 

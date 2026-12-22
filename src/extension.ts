@@ -2,9 +2,7 @@ import * as vscode from "vscode";
 import * as os from "node:os";
 import * as path from "node:path";
 import { encodeProjectDir } from "./pathEncoder";
-import { scanSessions } from "./sessionScanner";
-import type { TitleCache } from "./sessionScanner";
-import type { SessionMeta } from "./types";
+import { SessionIndex } from "./sessionIndex";
 import { PinStore } from "./pinStore";
 import { NameStore } from "./nameStore";
 import { EmojiStore, ColorStore, GroupStore, GroupListStore, ArchiveStore } from "./sessionStores";
@@ -30,16 +28,12 @@ export function activate(context: vscode.ExtensionContext): void {
     groupList: new GroupListStore(context.workspaceState), // empty groups belong to this workspace's list
     archive: new ArchiveStore(context.globalState),
   };
-  // Reuse titles between scans and never run two scans at once: busy projects
-  // have hundreds of MB of transcripts and refreshes fire on every write.
-  const titleCache: TitleCache = new Map();
-  let inFlight: Promise<SessionMeta[]> | undefined;
-  const load = (): Promise<SessionMeta[]> => {
-    if (!dir) return Promise.resolve([]);
-    if (!inFlight) inFlight = scanSessions(dir, titleCache).finally(() => { inFlight = undefined; });
-    return inFlight;
-  };
+  // The list comes from a cache saved per workspace; scans run in the background
+  // and re-render the tree when they finish.
+  const index = dir ? new SessionIndex(dir, context.workspaceState, () => provider.refresh()) : undefined;
+  const load = async () => (index ? index.get() : []);
   const provider = new SessionsTreeProvider(load, stores);
+  if (index) context.subscriptions.push(index);
 
   const treeView = vscode.window.createTreeView("claudeSessionOrganizer.sessions", {
     treeDataProvider: provider,
@@ -67,21 +61,21 @@ export function activate(context: vscode.ExtensionContext): void {
   );
 
   const tabSync = registerTabSync(context, stores.pins, provider);
-  registerCommands(context, stores, provider, load, tabSync.track);
+  registerCommands(context, stores, provider, index, tabSync.track);
 
-  if (dir) {
+  if (dir && index) {
     const watcher = vscode.workspace.createFileSystemWatcher(
       new vscode.RelativePattern(dir, "*.jsonl"),
     );
-    // An active Claude session appends to its transcript constantly; refresh at most once a second.
+    // An active Claude session appends to its transcript constantly; rescan at most once a second.
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const scheduleRefresh = () => {
+    const scheduleScan = () => {
       if (timer) return;
-      timer = setTimeout(() => { timer = undefined; provider.refresh(); }, 1000);
+      timer = setTimeout(() => { timer = undefined; void index.scan(); }, 1000);
     };
-    watcher.onDidCreate(scheduleRefresh);
-    watcher.onDidChange(scheduleRefresh);
-    watcher.onDidDelete(scheduleRefresh);
+    watcher.onDidCreate(scheduleScan);
+    watcher.onDidChange(scheduleScan);
+    watcher.onDidDelete(scheduleScan);
     context.subscriptions.push(watcher, { dispose: () => { if (timer) clearTimeout(timer); } });
   }
 }

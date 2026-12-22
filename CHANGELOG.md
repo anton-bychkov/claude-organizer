@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.0
+
+- The session list is now cached between launches: it appears immediately from the cache while a background scan reads only what changed, then the list updates. Without a cache the first scan works as before.
+- The refresh button re-reads all transcripts from scratch.
+- Group and age headers now have icons, which also restores the gap between the indent guide and the session icons.
+
 ## 0.8.0
 
 - Sessions now show the same title as their Claude Code tab: the title you edited there, else Claude's auto-generated title, else the first prompt (a name set in this extension still wins). Transcripts are read incrementally, so only newly appended bytes are scanned after the first pass.

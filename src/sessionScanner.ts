@@ -58,7 +58,8 @@ function fallbackTitle(sessionId: string): string {
  *   {"type":"ai-title","aiTitle":"..."}          - auto-generated title
  * The latest record of each kind wins.
  */
-interface TranscriptState {
+export interface TranscriptState {
+  mtimeMs: number;     // file last-modified at the last scan
   offset: number;      // bytes consumed, always at a line boundary
   customTitle: string;
   aiTitle: string;
@@ -68,7 +69,7 @@ interface TranscriptState {
 export type TitleCache = Map<string, TranscriptState>;
 
 function emptyState(): TranscriptState {
-  return { offset: 0, customTitle: "", aiTitle: "", firstPrompt: "" };
+  return { mtimeMs: 0, offset: 0, customTitle: "", aiTitle: "", firstPrompt: "" };
 }
 
 function applyLine(state: TranscriptState, line: Buffer): void {
@@ -124,34 +125,39 @@ function titleFromState(state: TranscriptState): string {
   return state.customTitle || state.aiTitle || state.firstPrompt;
 }
 
-/** Scan a ~/.claude/projects/<encoded> directory into session metadata, mtime desc. */
+/** Session metadata for everything in the cache, mtime desc. Does not touch the disk. */
+export function sessionsFromCache(cache: TitleCache): SessionMeta[] {
+  const out: SessionMeta[] = [];
+  for (const [filePath, state] of cache) {
+    const sessionId = path.basename(filePath, ".jsonl");
+    out.push({ sessionId, mtimeMs: state.mtimeMs, title: titleFromState(state) || fallbackTitle(sessionId), filePath });
+  }
+  return out.sort((a, b) => b.mtimeMs - a.mtimeMs);
+}
+
+/**
+ * Scan a ~/.claude/projects/<encoded> directory into session metadata, mtime desc.
+ * Brings `cache` up to date, reading only what was appended since it was filled.
+ */
 export async function scanSessions(projectsDir: string, cache: TitleCache = new Map()): Promise<SessionMeta[]> {
   let entries: string[];
   try { entries = await fs.readdir(projectsDir); }
-  catch { return []; }
+  catch { cache.clear(); return []; }
 
-  const out: SessionMeta[] = [];
   const seen = new Set<string>();
   for (const name of entries) {
     if (!name.endsWith(".jsonl")) continue;
-    const sessionId = name.slice(0, -".jsonl".length);
     const full = path.join(projectsDir, name);
     try {
       const stat = await fs.stat(full);
       let state = cache.get(full);
       if (!state || stat.size < state.offset) state = emptyState(); // new, or rewritten/truncated
-      if (stat.size > state.offset) {
-        const next = { ...state };
-        await readAppended(full, next, stat.size);
-        state = next;
-      }
-      cache.set(full, state);
+      const next = { ...state, mtimeMs: stat.mtimeMs };
+      if (stat.size > next.offset) await readAppended(full, next, stat.size);
+      cache.set(full, next);
       seen.add(full);
-      const title = titleFromState(state) || fallbackTitle(sessionId);
-      out.push({ sessionId, mtimeMs: stat.mtimeMs, title, filePath: full });
     } catch { /* skip unreadable file */ }
   }
   for (const key of cache.keys()) if (!seen.has(key)) cache.delete(key);
-  out.sort((a, b) => b.mtimeMs - a.mtimeMs);
-  return out;
+  return sessionsFromCache(cache);
 }

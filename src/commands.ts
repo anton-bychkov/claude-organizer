@@ -1,7 +1,7 @@
 import * as vscode from "vscode";
 import { sessionLabel } from "./display";
 import { formatRelative } from "./relativeTime";
-import type { SessionMeta } from "./types";
+import type { SessionIndex } from "./sessionIndex";
 import type { SessionStores } from "./sessionStores";
 import { SessionsTreeProvider } from "./treeProvider";
 
@@ -38,7 +38,7 @@ export function registerCommands(
   context: vscode.ExtensionContext,
   stores: SessionStores,
   provider: SessionsTreeProvider,
-  load: () => Promise<SessionMeta[]>,
+  index: SessionIndex | undefined,
   track: (sessionId: string) => void,
 ): void {
   const { pins, names } = stores;
@@ -47,7 +47,7 @@ export function registerCommands(
   context.subscriptions.push(
     vscode.commands.registerCommand("claudeSessionOrganizer.sessions.open", (sessionId: string) => openAndTrack(sessionId)),
     vscode.commands.registerCommand("claudeSessionOrganizer.sessions.new", () => openNewSession()),
-    vscode.commands.registerCommand("claudeSessionOrganizer.sessions.refresh", () => refresh()),
+    vscode.commands.registerCommand("claudeSessionOrganizer.sessions.refresh", () => index?.rebuild()),
     vscode.commands.registerCommand("claudeSessionOrganizer.sessions.pin", async (node: { meta?: { sessionId: string } }) => {
       if (node?.meta) { await pins.pin(node.meta.sessionId); refresh(); }
     }),
@@ -83,7 +83,7 @@ export function registerCommands(
       } catch (e) {
         void vscode.window.showErrorMessage(`Could not delete session: ${e instanceof Error ? e.message : String(e)}`);
       }
-      refresh();
+      await index?.scan(); // drops the deleted file from the list and re-renders
     }),
     vscode.commands.registerCommand("claudeSessionOrganizer.sessions.copyId", async (node: { meta?: { sessionId: string } }) => {
       if (node?.meta) await vscode.env.clipboard.writeText(node.meta.sessionId);
@@ -92,7 +92,7 @@ export function registerCommands(
       if (node?.meta) await vscode.env.clipboard.writeText(node.meta.filePath);
     }),
     vscode.commands.registerCommand("claudeSessionOrganizer.sessions.search", async () => {
-      const sessions = await load();
+      const sessions = (await index?.get()) ?? [];
       if (sessions.length === 0) {
         void vscode.window.showInformationMessage("No sessions to search.");
         return;
@@ -174,7 +174,7 @@ export function registerCommands(
         if (ok !== "Delete Group") return;
       }
       // Group names are shared across workspaces; only ungroup this workspace's sessions.
-      const here = new Set((await load()).map((s) => s.sessionId));
+      const here = new Set(((await index?.get()) ?? []).map((s) => s.sessionId));
       for (const [id, group] of Object.entries(stores.groups.all())) {
         if (group === name && here.has(id)) await stores.groups.clear(id);
       }
