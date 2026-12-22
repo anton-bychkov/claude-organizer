@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.1
+
+- New extension ID: `anton-bychkov.claude-organizer` (was `sssooonnnggg.claude-session-organizer`). VS Code stores settings per ID, so pins, names, and groups from the old ID do not carry over.
+
 ## 0.9.0
 
 - The session list is now cached between launches: it appears immediately from the cache while a background scan reads only what changed, then the list updates. Without a cache the first scan works as before.
